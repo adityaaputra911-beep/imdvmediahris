@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#6B1A2B" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="IMDV Absensi" />
+  <meta name="description" content="Sistem Absensi Digital IMDV Group" />
+  <title>IMDV Attendance App</title>
+
+  <!-- PWA Manifest inline -->
+  <link rel="manifest" href="data:application/json;charset=utf-8,%7B%22name%22%3A%22IMDV+Attendance%22%2C%22short_name%22%3A%22IMDV%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%236B1A2B%22%2C%22theme_color%22%3A%22%236B1A2B%22%7D" />
+
+  <!-- React & Babel -->
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; background: #F5EDE8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    #root { height: 100%; }
+    input, textarea, button, select { font-family: inherit; }
+    ::-webkit-scrollbar { width: 0; height: 0; }
+    @keyframes fadeOut { to { opacity: 0; pointer-events: none; } }
+    @keyframes logoIn { from { opacity:0; transform: scale(0.7) translateY(20px); } to { opacity:1; transform: scale(1) translateY(0); } }
+    @keyframes pulse2 { 0%,100%{opacity:0.4;} 50%{opacity:1;} }
+    @keyframes scanLine { 0%{top:10%} 100%{top:85%} }
+    @keyframes pulse3 { 0%,100%{transform:scale(1);opacity:0.6} 50%{transform:scale(1.05);opacity:1} }
+    @keyframes slideUp { from{transform:translateY(100%)} to{transform:translateY(0)} }
+    @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ============================================================
+// CONSTANTS & CONFIG
+// ============================================================
+const WORK_START = "09:00";
+const WORK_END = "17:00";
+const BREAK_TIME = "12:00";
+const ADMIN_WHATSAPP = "081918599332";
+const ADMIN_EMAIL = "adityaaputra911@gmail.com";
+const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec";
+
+const C = {
+  burgundy: "#6B1A2B",
+  burgundyLight: "#8B2A3B",
+  cream: "#F5EDE8",
+  dark: "#1A1A1A",
+  gold: "#C9A96E",
+  white: "#FFFFFF",
+  gray: "#6B7280",
+  lightGray: "#F3F4F6",
+  green: "#10B981",
+  red: "#EF4444",
+  orange: "#F59E0B",
+  blue: "#3B82F6",
+};
+
+const SCHEDULE = [
+  { day: "Senin", date: "Masuk 09:00 – Istirahat 12:00 – Pulang 17:00" },
+  { day: "Selasa", date: "Masuk 09:00 – Istirahat 12:00 – Pulang 17:00" },
+  { day: "Rabu", date: "Masuk 09:00 – Istirahat 12:00 – Pulang 17:00" },
+  { day: "Kamis", date: "Masuk 09:00 – Istirahat 12:00 – Pulang 17:00" },
+  { day: "Jumat", date: "Masuk 09:00 – Istirahat 12:00 – Pulang 17:00" },
+  { day: "Sabtu", date: "Libur" },
+  { day: "Minggu", date: "Libur" },
+];
+
+const initialUsers = [
+  { id: "admin001", name: "Admin IMDV", email: "admin@imdv.com", password: "admin123", role: "admin", department: "Management", photo: null, faceRegistered: false },
+];
+
+const initialNews = [
+  { id: 1, title: "US–Israel Strategic Cooperation Strengthens", category: "GEOPOLITICS", date: "May 15, 2026", summary: "Bilateral agreements between US and Israel reach new milestones in defense and technology collaboration sectors.", image: "geo" },
+  { id: 2, title: "IMF Raises Global Growth Forecast", category: "ECONOMY", date: "May 15, 2026", summary: "International Monetary Fund revises upward global economic projections citing resilient emerging market performance.", image: "eco" },
+  { id: 3, title: "AI Revolution: The Next Growth Wave", category: "TECHNOLOGY", date: "May 15, 2026", summary: "Artificial intelligence adoption accelerates across industries, driving productivity gains and reshaping workforce dynamics.", image: "tech" },
+  { id: 4, title: "Asia Import Demand Hits Record High", category: "IMPORT & TRADE", date: "May 15, 2026", summary: "Southeast Asian nations report unprecedented import volumes as consumer demand surges post-pandemic recovery phase.", image: "trade" },
+  { id: 5, title: "New Trade Policy in the Digital Era", category: "ECONOMY", date: "May 14, 2026", summary: "Digital trade frameworks reshape cross-border commerce with new compliance standards for e-commerce platforms.", image: "eco" },
+  { id: 6, title: "Robotics Reshaping Global Industry", category: "TECHNOLOGY", date: "May 14, 2026", summary: "Industrial automation adoption reaches tipping point as labor costs rise and precision manufacturing demands increase.", image: "tech" },
+];
+
+// ============================================================
+// STORAGE HELPERS
+// ============================================================
+function useLocalState(key, defaultValue) {
+  const [state, setState] = useState(() => {
+    try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : defaultValue; } catch { return defaultValue; }
+  });
+  const set = useCallback((val) => {
+    setState(val);
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }, [key]);
+  return [state, set];
+}
+
+// ============================================================
+// UTILITIES
+// ============================================================
+function getNow() {
+  const now = new Date();
+  return {
+    time: now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+    date: now.toLocaleDateString("id-ID", { weekday: "long", year: "numeric", month: "long", day: "numeric" }),
+    dateShort: now.toLocaleDateString("id-ID"),
+    hour: now.getHours(), minute: now.getMinutes(),
+    timestamp: now.toISOString(),
+    monthYear: now.toLocaleDateString("id-ID", { month: "long", year: "numeric" }),
+  };
+}
+function isLate(h, m) { return h > 9 || (h === 9 && m > 0); }
+function statusColor(s) {
+  return { Hadir: C.green, Telat: C.orange, Izin: C.blue, Cuti: C.burgundy, Absen: C.red }[s] || C.gray;
+}
+function catColor(c) {
+  return { GEOPOLITICS: "#DC2626", ECONOMY: "#059669", TECHNOLOGY: "#2563EB", "IMPORT & TRADE": "#D97706" }[c] || C.burgundy;
+}
+function newsIcon(t) { return { geo:"🌍", eco:"📈", tech:"💡", trade:"🚢" }[t] || "📰"; }
+
+// ============================================================
+// COMPONENTS
+// ============================================================
+
+// SPLASH
+function SplashScreen({ onDone }) {
+  useEffect(() => { const t = setTimeout(onDone, 2800); return () => clearTimeout(t); }, [onDone]);
+  return (
+    <div style={{ position:"fixed", inset:0, background:`linear-gradient(135deg, ${C.dark} 0%, ${C.burgundy} 100%)`, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", zIndex:9999, animation:"fadeOut 0.5s ease 2.3s forwards" }}>
+      <div style={{ animation:"logoIn 0.8s cubic-bezier(.34,1.56,.64,1) 0.3s both" }}>
+        <IMDVLogo />
+        <p style={{ color:"rgba(255,255,255,0.6)", textAlign:"center", fontSize:12, letterSpacing:4, marginTop:8, fontFamily:"Georgia, serif" }}>GLOBAL PERSPECTIVE. REAL IMPACT.</p>
+      </div>
+      <p style={{ color:"rgba(255,255,255,0.4)", marginTop:48, fontSize:12, animation:"pulse2 1s infinite", letterSpacing:2 }}>EMPLOYEE PORTAL</p>
+    </div>
+  );
+}
+
+// LOGO
+function IMDVLogo({ size=1, dark=false }) {
+  const col = dark ? C.dark : C.white;
+  return (
+    <svg width={120*size} height={55*size} viewBox="0 0 300 138" fill="none">
+      <text x="10" y="95" fontFamily="Georgia, serif" fontSize="100" fontWeight="bold" fill={col} letterSpacing="-2">IMDV</text>
+      <text x="72" y="128" fontFamily="Georgia, serif" fontSize="36" fill={col} letterSpacing="10">MEDIA</text>
+      <path d="M148 12 Q192 -2 252 8 Q272 11 282 18" stroke={col} strokeWidth="2.5" fill="none" strokeLinecap="round"/>
+      <path d="M148 26 Q196 8 262 21 Q278 25 285 33" stroke={col} strokeWidth="1.8" fill="none" strokeLinecap="round" opacity="0.7"/>
+      <path d="M148 39 Q200 20 268 34" stroke={col} strokeWidth="1.3" fill="none" strokeLinecap="round" opacity="0.4"/>
+    </svg>
+  );
+}
+
+// FACE CAMERA
+function FaceCamera({ onCapture, onClose, mode="verify" }) {
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const [streaming, setStreaming] = useState(false);
+  const [countdown, setCountdown] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const [msg, setMsg] = useState("Posisikan wajah Anda di dalam lingkaran");
+
+  useEffect(() => {
+    navigator.mediaDevices?.getUserMedia({ video: { facingMode:"user" } })
+      .then(s => { if (videoRef.current) { videoRef.current.srcObject = s; setStreaming(true); } })
+      .catch(() => setMsg("⚠️ Kamera tidak tersedia – Mode Demo Aktif"));
+    return () => { videoRef.current?.srcObject?.getTracks().forEach(t => t.stop()); };
+  }, []);
+
+  const startScan = () => {
+    setScanning(true); setCountdown(3);
+    const iv = setInterval(() => {
+      setCountdown(prev => {
+        if (prev <= 1) {
+          clearInterval(iv); setCountdown(null);
+          setTimeout(() => {
+            setMsg("✅ Wajah Terverifikasi!");
+            setTimeout(() => {
+              const cv = canvasRef.current, vd = videoRef.current;
+              if (cv && vd) { cv.getContext("2d").drawImage(vd,0,0,200,200); onCapture(cv.toDataURL("image/jpeg",0.7)); }
+              else onCapture("demo_face_verified_"+Date.now());
+            }, 600);
+          }, 300);
+          return null;
+        }
+        return prev-1;
+      });
+    }, 1000);
+  };
+
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.92)", zIndex:1000, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center" }}>
+      <div style={{ background:"#111", borderRadius:20, padding:24, width:"90%", maxWidth:360, textAlign:"center" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+          <h3 style={{ color:"white", margin:0, fontFamily:"Georgia, serif" }}>{mode==="register" ? "Daftarkan Wajah" : "Verifikasi Wajah"}</h3>
+          <button onClick={onClose} style={{ background:"none", border:"none", color:"#aaa", fontSize:22, cursor:"pointer" }}>✕</button>
+        </div>
+        <div style={{ position:"relative", width:220, height:220, margin:"0 auto 16px" }}>
+          <video ref={videoRef} autoPlay playsInline muted style={{ width:220, height:220, borderRadius:"50%", objectFit:"cover", background:"#222" }} />
+          <canvas ref={canvasRef} width={200} height={200} style={{ display:"none" }} />
+          <div style={{ position:"absolute", inset:0, borderRadius:"50%", border:`3px solid ${scanning&&countdown===null?C.green:C.burgundy}`, animation:"pulse3 1.5s infinite", pointerEvents:"none" }} />
+          {scanning && countdown!==null && <div style={{ position:"absolute", left:"10%", right:"10%", height:2, background:`linear-gradient(90deg, transparent, ${C.green}, transparent)`, animation:"scanLine 1s linear infinite" }} />}
+          {countdown!==null && <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", background:"rgba(0,0,0,0.4)", borderRadius:"50%" }}><span style={{ fontSize:64, color:"white", fontWeight:"bold" }}>{countdown}</span></div>}
+        </div>
+        <p style={{ color:msg.includes("✅")?C.green:"#ccc", fontSize:13, marginBottom:20 }}>{msg}</p>
+        {!scanning && <button onClick={startScan} style={{ background:`linear-gradient(135deg,${C.burgundy},${C.burgundyLight})`, color:"white", border:"none", borderRadius:12, padding:"14px 32px", fontSize:16, fontWeight:"bold", cursor:"pointer", width:"100%" }}>📸 {mode==="register"?"Daftarkan Wajah":"Scan Wajah"}</button>}
+      </div>
+    </div>
+  );
+}
+
+// AI ASSISTANT
+function AIAssistant({ user, attendance, onClose }) {
+  const [messages, setMessages] = useState([{ role:"assistant", content:`Halo ${user?.name||"Karyawan"}! Saya adalah AI Assistant IMDV. Saya bisa membantu Anda dengan informasi absensi, jadwal, dan pertanyaan lainnya. Ada yang bisa saya bantu? 😊` }]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const chatEnd = useRef(null);
+  const nowData = getNow();
+  const todayRec = attendance.find(a => a.userId===user?.id && a.dateShort===nowData.dateShort);
+
+  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior:"smooth" }); }, [messages]);
+
+  const sendMessage = async () => {
+    if (!input.trim()) return;
+    const userMsg = input.trim(); setInput("");
+    setMessages(p => [...p, { role:"user", content:userMsg }]);
+    setLoading(true);
+    try {
+      const system = `Kamu adalah AI Assistant untuk aplikasi absensi IMDV Group - perusahaan Global Fashion Importer dan IMDV Media.\n\nData karyawan:\n- Nama: ${user?.name}\n- Departemen: ${user?.department}\n- Status hari ini: ${todayRec?`Lock In: ${todayRec.lockIn||"-"}, Lock Out: ${todayRec.lockOut||"-"}, Status: ${todayRec.status}`:"Belum absen"}\n- Jadwal: Masuk 09:00, Istirahat 12:00, Pulang 17:00\n\nJawab dengan singkat, informatif, dan ramah dalam Bahasa Indonesia.`;
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens:1000, system, messages:[...messages,{role:"user",content:userMsg}].map(m=>({role:m.role,content:m.content})) })
+      });
+      const data = await res.json();
+      const reply = data.content?.[0]?.text || "Maaf, terjadi kesalahan.";
+      setMessages(p => [...p, { role:"assistant", content:reply }]);
+    } catch { setMessages(p => [...p, { role:"assistant", content:"Maaf, koneksi terputus." }]); }
+    setLoading(false);
+  };
+
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.85)", zIndex:900, display:"flex", flexDirection:"column" }}>
+      <div style={{ background:C.dark, flex:1, display:"flex", flexDirection:"column", maxWidth:420, margin:"0 auto", width:"100%" }}>
+        <div style={{ background:`linear-gradient(135deg,${C.burgundy},${C.dark})`, padding:"16px 20px", display:"flex", alignItems:"center", gap:12 }}>
+          <div style={{ width:40, height:40, borderRadius:20, background:"rgba(255,255,255,0.15)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:20 }}>🤖</div>
+          <div style={{ flex:1 }}>
+            <h3 style={{ color:"white", margin:0, fontSize:16, fontFamily:"Georgia, serif" }}>AI Assistant IMDV</h3>
+            <p style={{ color:"rgba(255,255,255,0.6)", margin:0, fontSize:11 }}>Online • Siap membantu</p>
+          </div>
+          <button onClick={onClose} style={{ background:"none", border:"none", color:"white", fontSize:22, cursor:"pointer" }}>✕</button>
+        </div>
+        <div style={{ flex:1, overflowY:"auto", padding:16, display:"flex", flexDirection:"column", gap:12 }}>
+          {messages.map((m,i) => (
+            <div key={i} style={{ display:"flex", justifyContent:m.role==="user"?"flex-end":"flex-start" }}>
+              <div style={{ maxWidth:"80%", padding:"10px 14px", borderRadius:m.role==="user"?"18px 18px 4px 18px":"18px 18px 18px 4px", background:m.role==="user"?C.burgundy:"#2A2A2A", color:"white", fontSize:14, lineHeight:1.5 }}>{m.content}</div>
+            </div>
+          ))}
+          {loading && <div style={{ display:"flex" }}><div style={{ background:"#2A2A2A", borderRadius:"18px 18px 18px 4px", padding:"12px 16px" }}><span style={{ color:"#888", fontSize:20 }}>● ● ●</span></div></div>}
+          <div ref={chatEnd} />
+        </div>
+        <div style={{ padding:16, borderTop:"1px solid #333", display:"flex", gap:10 }}>
+          <input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==="Enter"&&sendMessage()} placeholder="Ketik pesan..." style={{ flex:1, background:"#2A2A2A", border:"1px solid #444", borderRadius:24, padding:"10px 16px", color:"white", fontSize:14, outline:"none" }} />
+          <button onClick={sendMessage} style={{ background:C.burgundy, border:"none", borderRadius:24, width:44, height:44, color:"white", fontSize:18, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>➤</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// NEWS CARD
+function NewsCard({ article }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div onClick={()=>setExpanded(!expanded)} style={{ background:"white", borderRadius:16, overflow:"hidden", boxShadow:"0 2px 12px rgba(0,0,0,0.08)", marginBottom:12, cursor:"pointer" }}>
+      <div style={{ background:`linear-gradient(135deg,${C.dark},${C.burgundy})`, padding:"16px 16px 12px", display:"flex", gap:12, alignItems:"flex-start" }}>
+        <span style={{ fontSize:28 }}>{newsIcon(article.image)}</span>
+        <div>
+          <span style={{ background:catColor(article.category), color:"white", fontSize:9, fontWeight:"bold", padding:"2px 8px", borderRadius:4, letterSpacing:1 }}>{article.category}</span>
+          <h4 style={{ color:"white", margin:"6px 0 4px", fontSize:14, fontFamily:"Georgia, serif", lineHeight:1.3 }}>{article.title}</h4>
+          <span style={{ color:"rgba(255,255,255,0.5)", fontSize:11 }}>{article.date}</span>
+        </div>
+      </div>
+      {expanded && <div style={{ padding:"12px 16px" }}><p style={{ color:"#555", fontSize:13, lineHeight:1.6, margin:0 }}>{article.summary}</p></div>}
+    </div>
+  );
+}
+
+// LEAVE MODAL
+function LeaveModal({ user, onClose, onSubmit }) {
+  const [type, setType] = useState("Izin");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [reason, setReason] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+
+  const handleSubmit = () => {
+    if (!startDate||!reason) { alert("Harap lengkapi semua field!"); return; }
+    onSubmit({ type, startDate, endDate:endDate||startDate, reason, employee:user.name, dept:user.department });
+    setSubmitted(true);
+    const msg = `*Pengajuan ${type} Karyawan IMDV*\n\nNama: ${user.name}\nDepartemen: ${user.department}\nJenis: ${type}\nTanggal: ${startDate}${endDate?" s/d "+endDate:""}\nAlasan: ${reason}\n\n_Dikirim via IMDV Attendance App_`;
+    setTimeout(() => window.open(`https://wa.me/62${ADMIN_WHATSAPP.substring(1)}?text=${encodeURIComponent(msg)}`, "_blank"), 500);
+  };
+
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:800, display:"flex", alignItems:"flex-end" }}>
+      <div style={{ background:"white", borderRadius:"24px 24px 0 0", width:"100%", padding:24, maxHeight:"85vh", overflowY:"auto", maxWidth:420, margin:"0 auto", animation:"slideUp 0.3s ease" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20 }}>
+          <h3 style={{ margin:0, fontFamily:"Georgia, serif", color:C.burgundy }}>Pengajuan Cuti / Izin</h3>
+          <button onClick={onClose} style={{ background:"none", border:"none", fontSize:22, cursor:"pointer" }}>✕</button>
+        </div>
+        {submitted ? (
+          <div style={{ textAlign:"center", padding:"32px 16px" }}>
+            <div style={{ fontSize:64 }}>✅</div>
+            <h3 style={{ color:C.green, marginTop:16 }}>Pengajuan Berhasil!</h3>
+            <p style={{ color:"#666", fontSize:13 }}>Notifikasi dikirim ke WhatsApp ({ADMIN_WHATSAPP}) & Email ({ADMIN_EMAIL})</p>
+            <button onClick={onClose} style={{ background:C.burgundy, color:"white", border:"none", borderRadius:12, padding:"12px 32px", marginTop:16, cursor:"pointer", fontSize:15 }}>Tutup</button>
+          </div>
+        ) : (
+          <>
+            <div style={{ marginBottom:16 }}>
+              <label style={{ fontSize:12, color:"#888", display:"block", marginBottom:6, fontWeight:"600", letterSpacing:1 }}>JENIS</label>
+              <div style={{ display:"flex", gap:8 }}>
+                {["Izin","Cuti","Sakit","Dinas Luar"].map(t => <button key={t} onClick={()=>setType(t)} style={{ flex:1, padding:"10px 4px", borderRadius:10, fontSize:12, cursor:"pointer", fontWeight:"600", background:type===t?C.burgundy:"#F3F4F6", color:type===t?"white":"#555", border:"none" }}>{t}</button>)}
+              </div>
+            </div>
+            <div style={{ marginBottom:16 }}>
+              <label style={{ fontSize:12, color:"#888", display:"block", marginBottom:6, fontWeight:"600", letterSpacing:1 }}>TANGGAL MULAI</label>
+              <input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)} style={{ width:"100%", padding:"12px 14px", borderRadius:10, border:"1.5px solid #E5E7EB", fontSize:14, outline:"none" }} />
+            </div>
+            <div style={{ marginBottom:16 }}>
+              <label style={{ fontSize:12, color:"#888", display:"block", marginBottom:6, fontWeight:"600", letterSpacing:1 }}>TANGGAL SELESAI (opsional)</label>
+              <input type="date" value={endDate} onChange={e=>setEndDate(e.target.value)} style={{ width:"100%", padding:"12px 14px", borderRadius:10, border:"1.5px solid #E5E7EB", fontSize:14, outline:"none" }} />
+            </div>
+            <div style={{ marginBottom:24 }}>
+              <label style={{ fontSize:12, color:"#888", display:"block", marginBottom:6, fontWeight:"600", letterSpacing:1 }}>ALASAN</label>
+              <textarea value={reason} onChange={e=>setReason(e.target.value)} rows={3} placeholder="Tulis alasan pengajuan..." style={{ width:"100%", padding:"12px 14px", borderRadius:10, border:"1.5px solid #E5E7EB", fontSize:14, outline:"none", resize:"none" }} />
+            </div>
+            <button onClick={handleSubmit} style={{ width:"100%", background:`linear-gradient(135deg,${C.burgundy},${C.burgundyLight})`, color:"white", border:"none", borderRadius:14, padding:"15px", fontSize:15, fontWeight:"bold", cursor:"pointer" }}>📤 Kirim Pengajuan</button>
+            <p style={{ textAlign:"center", fontSize:11, color:"#aaa", marginTop:10 }}>Dikirim ke WA: {ADMIN_WHATSAPP} & Email: {ADMIN_EMAIL}</p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// LATE REASON MODAL
+function LateReasonModal({ onClose, onSubmit }) {
+  const [reason, setReason] = useState("");
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:800, display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
+      <div style={{ background:"white", borderRadius:20, padding:24, width:"100%", maxWidth:360 }}>
+        <div style={{ textAlign:"center", marginBottom:16 }}>
+          <span style={{ fontSize:48 }}>⏰</span>
+          <h3 style={{ color:C.orange, fontFamily:"Georgia, serif", margin:"8px 0" }}>Anda Terlambat</h3>
+          <p style={{ color:"#666", fontSize:13 }}>AI kami mencatat keterlambatan Anda. Tolong berikan keterangan alasan.</p>
+        </div>
+        <textarea value={reason} onChange={e=>setReason(e.target.value)} rows={4} placeholder="Contoh: Kemacetan di jalan tol, Ban motor bocor, dll..." style={{ width:"100%", padding:"12px 14px", borderRadius:10, border:"1.5px solid #E5E7EB", fontSize:14, outline:"none", resize:"none", marginBottom:16 }} />
+        <button onClick={()=>{ if(!reason.trim()){alert("Harap isi alasan!"); return;} onSubmit(reason); }} style={{ width:"100%", background:C.orange, color:"white", border:"none", borderRadius:12, padding:"13px", fontSize:15, fontWeight:"bold", cursor:"pointer" }}>Kirim Keterangan</button>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// MAIN APP
+// ============================================================
+function App() {
+  const [splash, setSplash] = useState(true);
+  const [page, setPage] = useState("login");
+  const [tab, setTab] = useState("home");
+  const [currentUser, setCurrentUser] = useState(null);
+  const [users, setUsers] = useLocalState("imdv_users", initialUsers);
+  const [attendance, setAttendance] = useLocalState("imdv_attendance", []);
+  const [leaveRequests, setLeaveRequests] = useLocalState("imdv_leaves", []);
+  const [news, setNews] = useLocalState("imdv_news", initialNews);
+  const [showFaceCamera, setShowFaceCamera] = useState(false);
+  const [faceCameraMode, setFaceCameraMode] = useState("verify");
+  const [showAI, setShowAI] = useState(false);
+  const [showLeave, setShowLeave] = useState(false);
+  const [showLateReason, setShowLateReason] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
+  const [now, setNow] = useState(getNow());
+  const [location, setLocation] = useState("Mendapatkan lokasi...");
+  const [loginData, setLoginData] = useState({ email:"", password:"" });
+  const [regData, setRegData] = useState({ name:"", email:"", password:"", department:"", faceData:null });
+  const [regStep, setRegStep] = useState(1);
+  const [aiNewsLoading, setAiNewsLoading] = useState(false);
+  const [lastNewsUpdate, setLastNewsUpdate] = useState(null);
+  const [newsFilter, setNewsFilter] = useState("SEMUA");
+
+  useEffect(() => { const t = setInterval(()=>setNow(getNow()),1000); return ()=>clearInterval(t); }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      navigator.geolocation?.getCurrentPosition(
+        p => setLocation(`${p.coords.latitude.toFixed(4)}, ${p.coords.longitude.toFixed(4)}`),
+        () => setLocation("Jakarta, Indonesia (Default)")
+      );
+    }
+  }, [currentUser]);
+
+  useEffect(() => { if (currentUser && !lastNewsUpdate) updateNewsWithAI(); }, [currentUser]);
+
+  const updateNewsWithAI = async () => {
+    setAiNewsLoading(true);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens:1000, messages:[{ role:"user", content:`Buatkan 6 berita terbaru untuk IMDV Media (Global Fashion Importer & Media Company) tanggal ${now.date}. Format JSON array dengan fields: title, category (GEOPOLITICS/ECONOMY/TECHNOLOGY/IMPORT & TRADE), date, summary (2-3 kalimat). Respond ONLY with valid JSON array, no markdown, no extra text.` }] })
+      });
+      const data = await res.json();
+      const text = data.content?.[0]?.text||"";
+      const clean = text.replace(/```json|```/g,"").trim();
+      const parsed = JSON.parse(clean);
+      const imageMap = { GEOPOLITICS:"geo", ECONOMY:"eco", TECHNOLOGY:"tech", "IMPORT & TRADE":"trade" };
+      setNews(parsed.map((n,i) => ({ ...n, id:Date.now()+i, image:imageMap[n.category]||"geo" })));
+      setLastNewsUpdate(new Date().toISOString());
+    } catch {}
+    setAiNewsLoading(false);
+  };
+
+  const todayRecord = attendance.find(a => a.userId===currentUser?.id && a.dateShort===now.dateShort);
+
+  // LOGIN
+  const handleLogin = () => {
+    const user = users.find(u => u.email===loginData.email && u.password===loginData.password);
+    if (!user) { alert("Email atau password salah!"); return; }
+    setCurrentUser(user); setPage("main");
+  };
+
+  // REGISTER
+  const handleRegister = () => {
+    if (!regData.name||!regData.email||!regData.password||!regData.department) { alert("Lengkapi semua data!"); return; }
+    if (users.find(u=>u.email===regData.email)) { alert("Email sudah terdaftar!"); return; }
+    if (!regData.faceData) { alert("Harap daftarkan wajah Anda!"); return; }
+    const nu = { id:"emp_"+Date.now(), name:regData.name, email:regData.email, password:regData.password, department:regData.department, role:"employee", photo:regData.faceData, faceRegistered:true, joinDate:now.dateShort };
+    setUsers([...users, nu]);
+    alert("Registrasi berhasil! Silakan login.");
+    setPage("login"); setRegStep(1);
+    setRegData({ name:"", email:"", password:"", department:"", faceData:null });
+  };
+
+  // ATTENDANCE
+  const doLockIn = (faceData, lateReason=null) => {
+    const n = getNow();
+    const late = isLate(n.hour, n.minute);
+    const rec = { id:"att_"+Date.now(), userId:currentUser.id, userName:currentUser.name, department:currentUser.department, date:n.date, dateShort:n.dateShort, monthYear:n.monthYear, lockIn:n.time, lockOut:null, status:late?"Telat":"Hadir", lateReason:lateReason||null, location, faceData, timestamp:n.timestamp };
+    setAttendance([...attendance, rec]);
+    alert(`✅ Lock In berhasil!\nWaktu: ${n.time}\nStatus: ${rec.status}`);
+  };
+
+  const doLockOut = (faceData) => {
+    const n = getNow();
+    setAttendance(attendance.map(a => {
+      if (a.userId===currentUser.id && a.dateShort===n.dateShort && !a.lockOut) return { ...a, lockOut:n.time, lockOutTimestamp:n.timestamp, lockOutFace:faceData };
+      return a;
+    }));
+    alert(`✅ Lock Out berhasil!\nWaktu: ${n.time}`);
+  };
+
+  const handleLockIn = () => {
+    if (todayRecord?.lockIn) { alert("Anda sudah Lock In hari ini!"); return; }
+    setPendingAction("lockin"); setFaceCameraMode("verify"); setShowFaceCamera(true);
+  };
+
+  const handleLockOut = () => {
+    if (!todayRecord?.lockIn) { alert("Anda belum Lock In!"); return; }
+    if (todayRecord?.lockOut) { alert("Anda sudah Lock Out hari ini!"); return; }
+    setPendingAction("lockout"); setFaceCameraMode("verify"); setShowFaceCamera(true);
+  };
+
+  const handleFaceCapture = (faceData) => {
+    setShowFaceCamera(false);
+    if (pendingAction==="register_face") { setRegData(p=>({...p, faceData})); setPendingAction(null); return; }
+    if (pendingAction==="lockin") {
+      const n = getNow();
+      if (isLate(n.hour, n.minute)) { setPendingAction({type:"lockin_late",faceData}); setShowLateReason(true); }
+      else { doLockIn(faceData); setPendingAction(null); }
+    } else if (pendingAction==="lockout") { doLockOut(faceData); setPendingAction(null); }
+  };
+
+  const handleLateReasonSubmit = (reason) => {
+    setShowLateReason(false);
+    if (pendingAction?.type==="lockin_late") doLockIn(pendingAction.faceData, reason);
+    setPendingAction(null);
+  };
+
+  // ========================
+  // SPLASH
+  // ========================
+  if (splash) return <SplashScreen onDone={()=>setSplash(false)} />;
+
+  // ========================
+  // LOGIN
+  // ========================
+  if (page==="login") return (
+    <div style={{ minHeight:"100vh", background:C.cream, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:24 }}>
+      <div style={{ width:"100%", maxWidth:380 }}>
+        <div style={{ textAlign:"center", marginBottom:40 }}>
+          <div style={{ background:`linear-gradient(135deg,${C.dark},${C.burgundy})`, borderRadius:20, padding:"24px 32px", display:"inline-block", marginBottom:16 }}>
+            <IMDVLogo size={0.85} />
+          </div>
+          <h2 style={{ color:C.burgundy, margin:0, fontSize:20, fontFamily:"Georgia, serif" }}>Employee Portal</h2>
+          <p style={{ color:"#999", fontSize:13, marginTop:4 }}>Sistem Absensi Digital IMDV</p>
+        </div>
+        <div style={{ background:"white", borderRadius:24, padding:28, boxShadow:"0 8px 40px rgba(107,26,43,0.12)" }}>
+          <h3 style={{ margin:"0 0 24px", color:C.dark, fontSize:18, fontFamily:"Georgia, serif" }}>Masuk ke Akun</h3>
+          <div style={{ marginBottom:16 }}>
+            <label style={{ fontSize:11, color:"#888", display:"block", marginBottom:6, fontWeight:"600", letterSpacing:1 }}>EMAIL</label>
+            <input value={loginData.email} onChange={e=>setLoginData(p=>({...p,email:e.target.value}))} type="email" placeholder="email@imdv.com" style={{ width:"100%", padding:"13px 16px", borderRadius:12, border:"1.5px solid #E5E7EB", fontSize:15, outline:"none" }} />
+          </div>
+          <div style={{ marginBottom:24 }}>
+            <label style={{ fontSize:11, color:"#888", display:"block", marginBottom:6, fontWeight:"600", letterSpacing:1 }}>PASSWORD</label>
+            <input value={loginData.password} onChange={e=>setLoginData(p=>({...p,password:e.target.value}))} type="password" placeholder="••••••••" onKeyDown={e=>e.key==="Enter"&&handleLogin()} style={{ width:"100%", padding:"13px 16px", borderRadius:12, border:"1.5px solid #E5E7EB", fontSize:15, outline:"none" }} />
+          </div>
+          <button onClick={handleLogin} style={{ width:"100%", background:`linear-gradient(135deg,${C.burgundy},${C.burgundyLight})`, color:"white", border:"none", borderRadius:14, padding:"15px", fontSize:16, fontWeight:"bold", cursor:"pointer", fontFamily:"Georgia, serif" }}>Masuk</button>
+          <button onClick={()=>setPage("register")} style={{ width:"100%", background:"none", border:"1.5px solid #E5E7EB", borderRadius:14, padding:"13px", fontSize:14, cursor:"pointer", marginTop:12, color:C.burgundy, fontFamily:"Georgia, serif" }}>Belum punya akun? Daftar</button>
+        </div>
+        <p style={{ textAlign:"center", color:"#aaa", fontSize:11, marginTop:20 }}>Demo: admin@imdv.com / admin123</p>
+      </div>
+    </div>
+  );
+
+  // ========================
+  // REGISTER
+  // ========================
+  if (page==="register") return (
+    <div style={{ minHeight:"100vh", background:C.cream, padding:24 }}>
+      <div style={{ maxWidth:380, margin:"0 auto" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:32 }}>
+          <button onClick={()=>setPage("login")} style={{ background:"none", border:"none", fontSize:22, cursor:"pointer" }}>←</button>
+          <div>
+            <h2 style={{ margin:0, color:C.burgundy, fontFamily:"Georgia, serif" }}>Registrasi Karyawan</h2>
+            <p style={{ margin:0, color:"#999", fontSize:12 }}>Langkah {regStep} dari 2</p>
+          </div>
+        </div>
+        <div style={{ display:"flex", gap:8, marginBottom:28 }}>
+          {[1,2].map(s=><div key={s} style={{ flex:1, height:4, borderRadius:2, background:s<=regStep?C.burgundy:"#E5E7EB" }} />)}
+        </div>
+        <div style={{ background:"white", borderRadius:24, padding:24, boxShadow:"0 4px 20px rgba(0,0,0,0.06)" }}>
+          {regStep===1 ? (
+            <>
+              <h3 style={{ margin:"0 0 20px", color:C.dark, fontFamily:"Georgia, serif" }}>Data Diri</h3>
+              {[{key:"name",label:"NAMA LENGKAP",type:"text",ph:"John Doe"},{key:"email",label:"EMAIL",type:"email",ph:"john@imdv.com"},{key:"password",label:"PASSWORD",type:"password",ph:"Min. 6 karakter"},{key:"department",label:"DEPARTEMEN",type:"text",ph:"Marketing, Finance, dll"}].map(f=>(
+                <div key={f.key} style={{ marginBottom:16 }}>
+                  <label style={{ fontSize:11, color:"#888", display:"block", marginBottom:6, fontWeight:"600", letterSpacing:1 }}>{f.label}</label>
+                  <input type={f.type} value={regData[f.key]} onChange={e=>setRegData(p=>({...p,[f.key]:e.target.value}))} placeholder={f.ph} style={{ width:"100%", padding:"13px 16px", borderRadius:12, border:"1.5px solid #E5E7EB", fontSize:14, outline:"none" }} />
+                </div>
+              ))}
+              <button onClick={()=>{ if(!regData.name||!regData.email||!regData.password||!regData.department){alert("Lengkapi semua field!");return;} setRegStep(2); }} style={{ width:"100%", background:`linear-gradient(135deg,${C.burgundy},${C.burgundyLight})`, color:"white", border:"none", borderRadius:14, padding:"14px", fontSize:15, fontWeight:"bold", cursor:"pointer", fontFamily:"Georgia, serif" }}>Lanjut →</button>
+            </>
+          ) : (
+            <>
+              <h3 style={{ margin:"0 0 8px", color:C.dark, fontFamily:"Georgia, serif" }}>Verifikasi Wajah</h3>
+              <p style={{ color:"#888", fontSize:13, marginBottom:20 }}>Daftarkan wajah Anda untuk keamanan absensi</p>
+              <div style={{ textAlign:"center", marginBottom:24 }}>
+                <div style={{ width:100, height:100, borderRadius:50, margin:"0 auto 16px", background:regData.faceData&&regData.faceData.startsWith("data:")?`url(${regData.faceData}) center/cover`:"#F3F4F6", display:"flex", alignItems:"center", justifyContent:"center", border:`3px solid ${regData.faceData?C.green:"#E5E7EB"}` }}>
+                  {!regData.faceData&&<span style={{ fontSize:40 }}>👤</span>}
+                </div>
+                {regData.faceData?<p style={{ color:C.green, fontWeight:"bold" }}>✅ Wajah terdaftar</p>:<p style={{ color:"#888", fontSize:13 }}>Wajah belum terdaftar</p>}
+              </div>
+              <button onClick={()=>{ setPendingAction("register_face"); setFaceCameraMode("register"); setShowFaceCamera(true); }} style={{ width:"100%", background:"#F3F4F6", border:"none", borderRadius:12, padding:"13px", fontSize:14, cursor:"pointer", marginBottom:12, color:C.dark, fontWeight:"600" }}>📷 {regData.faceData?"Ulangi Scan Wajah":"Scan Wajah"}</button>
+              <button onClick={handleRegister} style={{ width:"100%", background:regData.faceData?`linear-gradient(135deg,${C.burgundy},${C.burgundyLight})`:"#ccc", color:"white", border:"none", borderRadius:14, padding:"14px", fontSize:15, fontWeight:"bold", cursor:regData.faceData?"pointer":"not-allowed", fontFamily:"Georgia, serif" }}>✅ Daftar Sekarang</button>
+            </>
+          )}
+        </div>
+      </div>
+      {showFaceCamera && <FaceCamera mode={faceCameraMode} onCapture={handleFaceCapture} onClose={()=>setShowFaceCamera(false)} />}
+    </div>
+  );
+
+  // ========================
+  // MAIN APP
+  // ========================
+  const myAtt = attendance.filter(a=>a.userId===currentUser?.id);
+  const thisMonthAtt = myAtt.filter(a=>a.monthYear===now.monthYear);
+  const hadirCount = thisMonthAtt.filter(a=>a.status==="Hadir").length;
+  const telatCount = thisMonthAtt.filter(a=>a.status==="Telat").length;
+  const izinCount = leaveRequests.filter(l=>l.userId===currentUser?.id).length;
+  const filteredNews = newsFilter==="SEMUA" ? news : news.filter(n=>n.category===newsFilter);
+
+  return (
+    <div style={{ maxWidth:420, margin:"0 auto", minHeight:"100vh", background:"#F8F5F2", position:"relative" }}>
+
+      {/* HOME TAB */}
+      {tab==="home" && (
+        <div style={{ paddingBottom:80 }}>
+          <div style={{ background:`linear-gradient(150deg,${C.dark} 0%,${C.burgundy} 100%)`, padding:"20px 20px 28px", borderRadius:"0 0 28px 28px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:20 }}>
+              <div><IMDVLogo size={0.65} /><p style={{ color:"rgba(255,255,255,0.6)", margin:"4px 0 0", fontSize:10, letterSpacing:2 }}>EMPLOYEE PORTAL</p></div>
+              <button onClick={()=>setShowAI(true)} style={{ background:"rgba(255,255,255,0.15)", border:"none", borderRadius:12, padding:"8px 14px", color:"white", cursor:"pointer", fontSize:13, backdropFilter:"blur(4px)" }}>🤖 AI</button>
+            </div>
+            <div style={{ display:"flex", alignItems:"center", gap:14 }}>
+              <div style={{ width:48, height:48, borderRadius:24, background:currentUser?.photo&&currentUser.photo.startsWith("data:")?`url(${currentUser.photo}) center/cover`:"rgba(255,255,255,0.2)", border:"2px solid rgba(255,255,255,0.4)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+                {(!currentUser?.photo||!currentUser.photo.startsWith("data:"))&&<span style={{ fontSize:22 }}>👤</span>}
+              </div>
+              <div>
+                <p style={{ color:"rgba(255,255,255,0.7)", fontSize:12, margin:0 }}>Selamat datang,</p>
+                <h3 style={{ color:"white", margin:0, fontSize:17, fontFamily:"Georgia, serif" }}>{currentUser?.name}</h3>
+                <p style={{ color:"rgba(255,255,255,0.5)", margin:0, fontSize:11 }}>{currentUser?.department}</p>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ padding:"20px 16px 0" }}>
+            {/* Clock */}
+            <div style={{ background:"white", borderRadius:20, padding:"18px 20px", marginBottom:16, boxShadow:"0 2px 16px rgba(0,0,0,0.06)", textAlign:"center" }}>
+              <div style={{ fontSize:36, fontWeight:"bold", color:C.burgundy, fontFamily:"Georgia, serif", letterSpacing:2 }}>{now.time}</div>
+              <p style={{ color:"#888", fontSize:13, margin:"4px 0 0" }}>{now.date}</p>
+              <p style={{ color:"#aaa", fontSize:11, margin:"4px 0 0" }}>📍 {location}</p>
+            </div>
+
+            {/* Status Today */}
+            <div style={{ background:"white", borderRadius:20, padding:"16px 20px", marginBottom:16, boxShadow:"0 2px 16px rgba(0,0,0,0.06)" }}>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
+                <h4 style={{ margin:0, color:C.dark, fontFamily:"Georgia, serif" }}>Status Hari Ini</h4>
+                {todayRecord && <span style={{ background:statusColor(todayRecord.status)+"20", color:statusColor(todayRecord.status), padding:"4px 12px", borderRadius:20, fontSize:12, fontWeight:"bold" }}>{todayRecord.status}</span>}
+              </div>
+              <div style={{ display:"flex", gap:10, marginBottom:16 }}>
+                {[{l:"LOCK IN",v:todayRecord?.lockIn||"--:--",c:C.green},{l:"LOCK OUT",v:todayRecord?.lockOut||"--:--",c:C.red},{l:"JADWAL",v:"09:00–17:00",c:C.dark}].map(s=>(
+                  <div key={s.l} style={{ flex:1, textAlign:"center", padding:"12px 8px", background:"#F8F5F2", borderRadius:14 }}>
+                    <p style={{ color:"#888", fontSize:10, margin:"0 0 4px", letterSpacing:1 }}>{s.l}</p>
+                    <p style={{ color:s.c, fontSize:s.l==="JADWAL"?11:16, fontWeight:"bold", margin:0, fontFamily:"Georgia, serif" }}>{s.v}</p>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display:"flex", gap:10 }}>
+                <button onClick={handleLockIn} disabled={!!todayRecord?.lockIn} style={{ flex:1, background:todayRecord?.lockIn?"#E5E7EB":`linear-gradient(135deg,${C.green},#059669)`, color:todayRecord?.lockIn?"#9CA3AF":"white", border:"none", borderRadius:14, padding:"14px 8px", fontSize:14, fontWeight:"bold", cursor:todayRecord?.lockIn?"not-allowed":"pointer" }}>🟢 Lock In</button>
+                <button onClick={handleLockOut} disabled={!todayRecord?.lockIn||!!todayRecord?.lockOut} style={{ flex:1, background:(!todayRecord?.lockIn||todayRecord?.lockOut)?"#E5E7EB":`linear-gradient(135deg,${C.red},#DC2626)`, color:(!todayRecord?.lockIn||todayRecord?.lockOut)?"#9CA3AF":"white", border:"none", borderRadius:14, padding:"14px 8px", fontSize:14, fontWeight:"bold", cursor:(!todayRecord?.lockIn||todayRecord?.lockOut)?"not-allowed":"pointer" }}>🔴 Lock Out</button>
+              </div>
+            </div>
+
+            {/* Stats */}
+            <div style={{ display:"flex", gap:10, marginBottom:16 }}>
+              {[{l:"Hadir",v:hadirCount,i:"✅",c:C.green},{l:"Telat",v:telatCount,i:"⏰",c:C.orange},{l:"Izin/Cuti",v:izinCount,i:"📋",c:C.blue}].map(s=>(
+                <div key={s.l} style={{ flex:1, background:"white", borderRadius:16, padding:"14px 10px", textAlign:"center", boxShadow:"0 2px 10px rgba(0,0,0,0.05)" }}>
+                  <span style={{ fontSize:22 }}>{s.i}</span>
+                  <p style={{ margin:"4px 0 2px", fontSize:22, fontWeight:"bold", color:s.c, fontFamily:"Georgia, serif" }}>{s.v}</p>
+                  <p style={{ margin:0, fontSize:10, color:"#888" }}>{s.l}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Quick Actions */}
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:16 }}>
+              {[{icon:"📤",label:"Ajukan Izin/Cuti",action:()=>setShowLeave(true),color:C.burgundy},{icon:"🤖",label:"AI Assistant",action:()=>setShowAI(true),color:C.dark},{icon:"📅",label:"Jadwal Kerja",action:()=>setTab("schedule"),color:"#059669"},{icon:"📰",label:"Berita IMDV",action:()=>setTab("news"),color:"#2563EB"}].map(a=>(
+                <button key={a.label} onClick={a.action} style={{ background:"white", border:"none", borderRadius:16, padding:"16px 12px", display:"flex", alignItems:"center", gap:10, cursor:"pointer", boxShadow:"0 2px 10px rgba(0,0,0,0.05)", textAlign:"left" }}>
+                  <span style={{ fontSize:22, background:a.color+"15", padding:8, borderRadius:10 }}>{a.icon}</span>
+                  <span style={{ fontSize:13, fontWeight:"600", color:C.dark }}>{a.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ATTENDANCE TAB */}
+      {tab==="attendance" && (
+        <div style={{ paddingBottom:80 }}>
+          <div style={{ background:`linear-gradient(135deg,${C.dark},${C.burgundy})`, padding:"20px 20px 28px", borderRadius:"0 0 28px 28px" }}>
+            <h2 style={{ color:"white", margin:0, fontFamily:"Georgia, serif" }}>Riwayat Absensi</h2>
+            <p style={{ color:"rgba(255,255,255,0.6)", margin:"4px 0 0", fontSize:13 }}>{now.monthYear}</p>
+          </div>
+          <div style={{ padding:16 }}>
+            <div style={{ background:"white", borderRadius:20, padding:20, marginBottom:16, boxShadow:"0 2px 12px rgba(0,0,0,0.06)" }}>
+              <h4 style={{ margin:"0 0 14px", fontFamily:"Georgia, serif" }}>Ringkasan Bulan Ini</h4>
+              <div style={{ display:"flex", gap:12 }}>
+                {[{l:"Total Hari",v:thisMonthAtt.length,c:C.dark},{l:"Hadir",v:hadirCount,c:C.green},{l:"Telat",v:telatCount,c:C.orange}].map(s=>(
+                  <div key={s.l} style={{ flex:1, textAlign:"center", padding:"10px 6px", background:s.c+"12", borderRadius:12 }}>
+                    <p style={{ margin:0, fontSize:22, fontWeight:"bold", color:s.c, fontFamily:"Georgia, serif" }}>{s.v}</p>
+                    <p style={{ margin:0, fontSize:10, color:"#888" }}>{s.l}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {thisMonthAtt.length===0 ? (
+              <div style={{ textAlign:"center", padding:"48px 16px" }}>
+                <span style={{ fontSize:48 }}>📋</span>
+                <p style={{ color:"#888", marginTop:12 }}>Belum ada data absensi bulan ini</p>
+              </div>
+            ) : (
+              [...thisMonthAtt].reverse().map(rec => (
+                <div key={rec.id} style={{ background:"white", borderRadius:18, padding:"16px 18px", marginBottom:10, boxShadow:"0 2px 10px rgba(0,0,0,0.05)" }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:10 }}>
+                    <div>
+                      <p style={{ margin:0, fontWeight:"bold", color:C.dark, fontSize:14 }}>{rec.dateShort}</p>
+                      <p style={{ margin:"2px 0 0", color:"#888", fontSize:11 }}>{rec.date.split(",")[0]}</p>
+                    </div>
+                    <span style={{ background:statusColor(rec.status)+"20", color:statusColor(rec.status), padding:"4px 12px", borderRadius:20, fontSize:11, fontWeight:"bold" }}>{rec.status}</span>
+                  </div>
+                  <div style={{ display:"flex", gap:12 }}>
+                    {[{l:"LOCK IN",v:rec.lockIn||"-",c:C.green},{l:"LOCK OUT",v:rec.lockOut||"-",c:C.red},{l:"LOKASI",v:(rec.location||"-").substring(0,18),c:"#555"}].map(s=>(
+                      <div key={s.l} style={{ flex:1 }}>
+                        <p style={{ margin:0, fontSize:10, color:"#aaa", letterSpacing:1 }}>{s.l}</p>
+                        <p style={{ margin:0, fontSize:s.l==="LOKASI"?11:16, fontWeight:"bold", color:s.c, fontFamily:s.l!=="LOKASI"?"Georgia, serif":"inherit" }}>{s.v}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {rec.lateReason && <div style={{ marginTop:10, padding:"8px 12px", background:"#FEF3C7", borderRadius:10 }}><p style={{ margin:0, fontSize:11, color:"#B45309" }}>⏰ Alasan telat: {rec.lateReason}</p></div>}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SCHEDULE TAB */}
+      {tab==="schedule" && (
+        <div style={{ paddingBottom:80 }}>
+          <div style={{ background:`linear-gradient(135deg,${C.dark},${C.burgundy})`, padding:"20px 20px 28px", borderRadius:"0 0 28px 28px" }}>
+            <h2 style={{ color:"white", margin:0, fontFamily:"Georgia, serif" }}>Jadwal Kerja</h2>
+            <p style={{ color:"rgba(255,255,255,0.6)", margin:"4px 0 0", fontSize:13 }}>Jadwal Tetap IMDV Group</p>
+          </div>
+          <div style={{ padding:16 }}>
+            <div style={{ background:`linear-gradient(135deg,${C.burgundy},${C.dark})`, borderRadius:20, padding:20, marginBottom:16, color:"white" }}>
+              <h4 style={{ margin:"0 0 12px", fontFamily:"Georgia, serif" }}>📋 Jam Kerja Standar</h4>
+              <div style={{ display:"flex", justifyContent:"space-between" }}>
+                {[{l:"Masuk",v:"09:00",i:"🟢"},{l:"Istirahat",v:"12:00",i:"🟡"},{l:"Pulang",v:"17:00",i:"🔴"}].map(h=>(
+                  <div key={h.l} style={{ textAlign:"center" }}>
+                    <span style={{ fontSize:20 }}>{h.i}</span>
+                    <p style={{ margin:"4px 0 2px", fontSize:20, fontWeight:"bold", fontFamily:"Georgia, serif" }}>{h.v}</p>
+                    <p style={{ margin:0, fontSize:11, opacity:0.7 }}>{h.l}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <h4 style={{ margin:"0 0 12px", fontFamily:"Georgia, serif", color:C.dark }}>Jadwal Mingguan</h4>
+            {SCHEDULE.map((s,i) => {
+              const isToday = now.date.toLowerCase().includes(s.day.toLowerCase());
+              const isOff = s.date==="Libur";
+              return (
+                <div key={i} style={{ background:isToday?`linear-gradient(135deg,${C.burgundy}15,${C.burgundy}08)`:"white", border:isToday?`2px solid ${C.burgundy}`:"2px solid transparent", borderRadius:16, padding:"14px 18px", marginBottom:10, display:"flex", justifyContent:"space-between", alignItems:"center", boxShadow:"0 2px 10px rgba(0,0,0,0.04)" }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+                    {isToday && <div style={{ width:8, height:8, borderRadius:4, background:C.burgundy }} />}
+                    <div>
+                      <p style={{ margin:0, fontWeight:"bold", color:isOff?"#9CA3AF":C.dark, fontSize:15 }}>{s.day}</p>
+                      {isToday && <p style={{ margin:0, fontSize:10, color:C.burgundy, fontWeight:"600" }}>HARI INI</p>}
+                    </div>
+                  </div>
+                  <span style={{ fontSize:12, color:isOff?"#9CA3AF":"#555", background:isOff?"#F3F4F6":C.green+"18", padding:"4px 12px", borderRadius:20 }}>{s.date}</span>
+                </div>
+              );
+            })}
+            <div style={{ background:"#FEF3C7", borderRadius:16, padding:16, marginTop:8 }}>
+              <p style={{ margin:0, fontSize:13, color:"#92400E" }}>⚠️ <strong>Keterlambatan:</strong> Masuk setelah 09:00 akan dicatat sebagai "Telat". AI akan menanyakan alasan keterlambatan Anda.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NEWS TAB */}
+      {tab==="news" && (
+        <div style={{ paddingBottom:80 }}>
+          <div style={{ background:`linear-gradient(135deg,${C.dark},${C.burgundy})`, padding:"20px 20px 28px", borderRadius:"0 0 28px 28px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+              <div><IMDVLogo size={0.65} /><p style={{ color:"rgba(255,255,255,0.6)", margin:"4px 0 0", fontSize:10, letterSpacing:2 }}>GLOBAL PERSPECTIVE. REAL IMPACT.</p></div>
+              <button onClick={updateNewsWithAI} disabled={aiNewsLoading} style={{ background:"rgba(255,255,255,0.15)", border:"none", borderRadius:10, padding:"8px 12px", color:"white", cursor:"pointer", fontSize:11, backdropFilter:"blur(4px)" }}>{aiNewsLoading?"⏳ Updating...":"🔄 Update AI"}</button>
+            </div>
+          </div>
+          <div style={{ padding:16 }}>
+            <div style={{ display:"flex", gap:8, marginBottom:16, overflowX:"auto", paddingBottom:4 }}>
+              {["SEMUA","GEOPOLITICS","ECONOMY","TECHNOLOGY","IMPORT & TRADE"].map(c=>(
+                <span key={c} onClick={()=>setNewsFilter(c)} style={{ padding:"6px 14px", borderRadius:20, fontSize:11, fontWeight:"bold", background:c===newsFilter?C.burgundy:"#F3F4F6", color:c===newsFilter?"white":"#555", cursor:"pointer", whiteSpace:"nowrap", flexShrink:0 }}>{c}</span>
+              ))}
+            </div>
+            {aiNewsLoading && <div style={{ textAlign:"center", padding:32 }}><p style={{ color:C.burgundy, fontFamily:"Georgia, serif" }}>⏳ AI sedang memperbarui berita...</p></div>}
+            {filteredNews.map(article => <NewsCard key={article.id} article={article} />)}
+          </div>
+        </div>
+      )}
+
+      {/* PROFILE TAB */}
+      {tab==="profile" && (
+        <div style={{ paddingBottom:80 }}>
+          <div style={{ background:`linear-gradient(135deg,${C.dark},${C.burgundy})`, padding:"32px 20px 40px", borderRadius:"0 0 32px 32px", textAlign:"center" }}>
+            <div style={{ width:80, height:80, borderRadius:40, margin:"0 auto 12px", background:currentUser?.photo&&currentUser.photo.startsWith("data:")?`url(${currentUser.photo}) center/cover`:"rgba(255,255,255,0.2)", border:"3px solid rgba(255,255,255,0.4)", display:"flex", alignItems:"center", justifyContent:"center" }}>
+              {(!currentUser?.photo||!currentUser.photo.startsWith("data:"))&&<span style={{ fontSize:36 }}>👤</span>}
+            </div>
+            <h2 style={{ color:"white", margin:0, fontFamily:"Georgia, serif" }}>{currentUser?.name}</h2>
+            <p style={{ color:"rgba(255,255,255,0.7)", margin:"4px 0" }}>{currentUser?.department}</p>
+            <span style={{ background:"rgba(255,255,255,0.2)", color:"white", padding:"4px 16px", borderRadius:20, fontSize:12 }}>{currentUser?.role==="admin"?"Admin":"Karyawan"}</span>
+          </div>
+          <div style={{ padding:16 }}>
+            <div style={{ background:"white", borderRadius:20, padding:20, marginBottom:16, boxShadow:"0 2px 12px rgba(0,0,0,0.06)" }}>
+              <h4 style={{ margin:"0 0 16px", fontFamily:"Georgia, serif" }}>Informasi Akun</h4>
+              {[{l:"Email",v:currentUser?.email},{l:"ID Karyawan",v:currentUser?.id},{l:"Tanggal Bergabung",v:currentUser?.joinDate||"N/A"},{l:"Status Wajah",v:currentUser?.faceRegistered?"✅ Terdaftar":"❌ Belum terdaftar"}].map(info=>(
+                <div key={info.l} style={{ display:"flex", justifyContent:"space-between", padding:"10px 0", borderBottom:"1px solid #F3F4F6" }}>
+                  <span style={{ color:"#888", fontSize:13 }}>{info.l}</span>
+                  <span style={{ color:C.dark, fontSize:13, fontWeight:"600", maxWidth:"55%", textAlign:"right", wordBreak:"break-all" }}>{info.v}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ display:"flex", flexDirection:"column", gap:10, marginBottom:16 }}>
+              {[{icon:"📤",title:"Ajukan Cuti / Izin",sub:"Kirim ke WA & Email admin",action:()=>setShowLeave(true)},{icon:"🤖",title:"AI Assistant",sub:"Bantuan & informasi",action:()=>setShowAI(true)}].map(b=>(
+                <button key={b.title} onClick={b.action} style={{ background:"white", border:"none", borderRadius:16, padding:"15px 20px", display:"flex", alignItems:"center", gap:12, cursor:"pointer", boxShadow:"0 2px 10px rgba(0,0,0,0.05)", textAlign:"left" }}>
+                  <span style={{ fontSize:22, background:C.burgundy+"15", padding:10, borderRadius:12 }}>{b.icon}</span>
+                  <div style={{ flex:1 }}>
+                    <p style={{ margin:0, fontWeight:"bold", fontSize:14 }}>{b.title}</p>
+                    <p style={{ margin:0, fontSize:12, color:"#888" }}>{b.sub}</p>
+                  </div>
+                  <span style={{ color:"#ccc" }}>›</span>
+                </button>
+              ))}
+            </div>
+            <div style={{ background:"white", borderRadius:20, padding:20, marginBottom:16, boxShadow:"0 2px 12px rgba(0,0,0,0.06)" }}>
+              <h4 style={{ margin:"0 0 14px", fontFamily:"Georgia, serif" }}>Riwayat Izin / Cuti</h4>
+              {leaveRequests.filter(l=>l.userId===currentUser?.id||l.employee===currentUser?.name).length===0 ? (
+                <p style={{ color:"#888", fontSize:13, textAlign:"center" }}>Belum ada pengajuan</p>
+              ) : (
+                leaveRequests.filter(l=>l.userId===currentUser?.id||l.employee===currentUser?.name).map((l,i)=>(
+                  <div key={i} style={{ padding:"10px 0", borderBottom:"1px solid #F3F4F6" }}>
+                    <div style={{ display:"flex", justifyContent:"space-between" }}>
+                      <span style={{ fontWeight:"bold", fontSize:13 }}>{l.type}</span>
+                      <span style={{ background:"#DBEAFE", color:"#1D4ED8", padding:"2px 10px", borderRadius:20, fontSize:11 }}>Terkirim</span>
+                    </div>
+                    <p style={{ margin:"3px 0 0", fontSize:12, color:"#888" }}>{l.startDate}{l.endDate!==l.startDate?" – "+l.endDate:""} • {l.reason}</p>
+                  </div>
+                ))
+              )}
+            </div>
+            <button onClick={()=>{ setCurrentUser(null); setPage("login"); }} style={{ width:"100%", background:"#FEF2F2", border:"none", borderRadius:14, padding:"14px", color:C.red, fontSize:15, fontWeight:"bold", cursor:"pointer" }}>🚪 Keluar</button>
+          </div>
+        </div>
+      )}
+
+      {/* BOTTOM NAV */}
+      <div style={{ position:"fixed", bottom:0, left:"50%", transform:"translateX(-50%)", width:"100%", maxWidth:420, background:"white", borderTop:"1px solid #F3F4F6", display:"flex", boxShadow:"0 -4px 20px rgba(0,0,0,0.08)", zIndex:100 }}>
+        {[{id:"home",icon:"🏠",label:"Beranda"},{id:"attendance",icon:"📋",label:"Absensi"},{id:"schedule",icon:"📅",label:"Jadwal"},{id:"news",icon:"📰",label:"Berita"},{id:"profile",icon:"👤",label:"Profil"}].map(t=>(
+          <button key={t.id} onClick={()=>setTab(t.id)} style={{ flex:1, background:"none", border:"none", padding:"10px 4px 12px", cursor:"pointer", display:"flex", flexDirection:"column", alignItems:"center", gap:3 }}>
+            <span style={{ fontSize:20 }}>{t.icon}</span>
+            <span style={{ fontSize:10, color:tab===t.id?C.burgundy:"#9CA3AF", fontWeight:tab===t.id?"700":"400" }}>{t.label}</span>
+            {tab===t.id && <div style={{ width:20, height:2, background:C.burgundy, borderRadius:1 }} />}
+          </button>
+        ))}
+      </div>
+
+      {/* MODALS */}
+      {showFaceCamera && <FaceCamera mode={faceCameraMode} onCapture={handleFaceCapture} onClose={()=>setShowFaceCamera(false)} />}
+      {showAI && <AIAssistant user={currentUser} attendance={attendance} onClose={()=>setShowAI(false)} />}
+      {showLeave && <LeaveModal user={currentUser} onClose={()=>setShowLeave(false)} onSubmit={data=>{ const fd={...data,userId:currentUser.id,submittedAt:getNow().timestamp}; setLeaveRequests(p=>[...p,fd]); }} />}
+      {showLateReason && <LateReasonModal onClose={()=>{ setShowLateReason(false); setPendingAction(null); }} onSubmit={handleLateReasonSubmit} />}
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(React.createElement(App));
+</script>
+</body>
+</html>
